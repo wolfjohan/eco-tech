@@ -1,3 +1,39 @@
+import { createClient } from 'redis';
+
+async function saveIoTScanToRedis(parsedResult, deviceId = 'EcoScan-01') {
+  const redisUrl = (process.env.REDIS_URL || '').trim();
+  if (!redisUrl) return false;
+
+  const client = createClient({
+    url: redisUrl,
+    socket: {
+      connectTimeout: 4000,
+      reconnectStrategy: false
+    }
+  });
+
+  try {
+    await client.connect();
+    const record = {
+      id: Date.now(),
+      timestamp: new Date().toISOString(),
+      source: 'esp32-cam',
+      deviceId,
+      result: parsedResult
+    };
+    const serialized = JSON.stringify(record);
+    await client.set('ecotech:iot:latest', serialized, { EX: 86400 });
+    await client.lPush('ecotech:iot:history', serialized);
+    await client.lTrim('ecotech:iot:history', 0, 19);
+    return true;
+  } catch (err) {
+    console.error('Error guardando escaneo IoT en Redis:', err.message);
+    return false;
+  } finally {
+    await client.quit().catch(() => {});
+  }
+}
+
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Credentials', true);
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -16,7 +52,7 @@ export default async function handler(req, res) {
   }
 
   try {
-    const { imageBase64, mimeType } = req.body || {};
+    const { imageBase64, mimeType, source, deviceId } = req.body || {};
 
     if (!imageBase64) {
       return res.status(400).json({ error: 'Se requiere la imagen en formato base64.' });
@@ -86,8 +122,7 @@ Si el objeto en la imagen NO es un desecho tecnológico o electrónico, devuelve
         const available = (listData.models || [])
           .filter(m => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
           .map(m => m.name.replace(/^models\//, ''));
-        
-        // Priorizar modelos ligeros y rápidos que casi nunca se saturan (flash-lite y flash)
+
         available.sort((a, b) => {
           const score = (name) => {
             if (name.includes('flash-lite')) return 3;
@@ -102,7 +137,6 @@ Si el objeto en la imagen NO es un desecho tecnológico o electrónico, devuelve
       console.error('Error listando modelos:', e);
     }
 
-    // Lista de respaldo en caso de que la consulta inicial tarde
     if (targetModels.length === 0) {
       targetModels = ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-2.0-flash'];
     }
@@ -110,7 +144,6 @@ Si el objeto en la imagen NO es un desecho tecnológico o electrónico, devuelve
     let lastError = null;
     let data = null;
 
-    // Probar secuencialmente hasta encontrar uno disponible que no esté saturado (503)
     for (const model of targetModels) {
       const generateUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
       try {
@@ -122,11 +155,10 @@ Si el objeto en la imagen NO es un desecho tecnológico o electrónico, devuelve
 
         if (genResp.ok) {
           data = await genResp.json();
-          break; // Conexión exitosa, salir del bucle
+          break;
         } else {
           const genErr = await genResp.text();
           lastError = `Modelo ${model} (${genResp.status}): ${genErr}`;
-          // Si da 503 (alta demanda) o 404, prueba de inmediato el siguiente modelo
         }
       } catch (networkErr) {
         lastError = networkErr.message;
@@ -151,6 +183,12 @@ Si el objeto en la imagen NO es un desecho tecnológico o electrónico, devuelve
     } catch (parseErr) {
       const cleanedText = candidateText.replace(/```json/g, '').replace(/```/g, '').trim();
       parsedResult = JSON.parse(cleanedText);
+    }
+
+    // Si el escaneo proviene del hardware IoT (ESP32-CAM), guardarlo en Redis para sincronización en vivo
+    if (source === 'esp32-cam' || source === 'iot') {
+      const saved = await saveIoTScanToRedis(parsedResult, deviceId || 'EcoScan-01');
+      parsedResult.iot_synced = saved;
     }
 
     return res.status(200).json(parsedResult);
