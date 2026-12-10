@@ -27,8 +27,18 @@ const disposalGuide = document.getElementById('disposalGuide');
 const safetyWarnings = document.getElementById('safetyWarnings');
 const envValue = document.getElementById('envValue');
 
+// Controles Modo Escáner IoT (EcoScan)
+const btnToggleIoT = document.getElementById('btnToggleIoT');
+const iotStatusDot = document.getElementById('iotStatusDot');
+const iotStatusText = document.getElementById('iotStatusText');
+const iotSourceBadge = document.getElementById('iotSourceBadge');
+
 let currentBase64 = null;
 let currentMimeType = 'image/jpeg';
+
+let iotLiveActive = false;
+let iotPollTimer = null;
+let lastSeenIoTId = null;
 
 // Registrar Service Worker para PWA
 if ('serviceWorker' in navigator) {
@@ -47,6 +57,10 @@ galleryInput.addEventListener('change', handleFileSelect);
 btnRemoveImage.addEventListener('click', resetSelection);
 btnReset.addEventListener('click', resetAll);
 btnAnalyze.addEventListener('click', analyzeImage);
+
+if (btnToggleIoT) {
+  btnToggleIoT.addEventListener('click', toggleIoTLiveMode);
+}
 
 // Redimensionar imagen para optimizar envío desde celular
 async function compressImage(file, maxDimension = 1024, quality = 0.8) {
@@ -124,6 +138,7 @@ function resetAll() {
   resetSelection();
   resultsSection.classList.add('hidden');
   uploadSection.classList.remove('hidden');
+  if (iotSourceBadge) iotSourceBadge.classList.add('hidden');
 }
 
 async function analyzeImage() {
@@ -149,7 +164,7 @@ async function analyzeImage() {
       throw new Error(data.error || 'Error al conectar con el servidor.');
     }
 
-    renderResults(data);
+    renderResults(data, false);
   } catch (err) {
     console.error('Error:', err);
     alert('Error al analizar la imagen: ' + err.message);
@@ -159,8 +174,15 @@ async function analyzeImage() {
   }
 }
 
-function renderResults(data) {
+function renderResults(data, fromIoT = false) {
   resultsSection.classList.remove('hidden');
+  if (fromIoT) {
+    uploadSection.classList.add('hidden');
+    loadingSection.classList.add('hidden');
+  }
+  if (iotSourceBadge) {
+    iotSourceBadge.classList.toggle('hidden', !fromIoT);
+  }
 
   if (data.is_tech_waste === false) {
     notWasteAlert.classList.remove('hidden');
@@ -216,5 +238,100 @@ function renderResults(data) {
     });
   } else {
     hazardousList.innerHTML = '<span class="text-xs text-slate-500">Ninguno identificado</span>';
+  }
+}
+
+// ================= SINCRONIZACIÓN EN VIVO CON ESCÁNER IoT (ECOSCAN) =================
+function saveIoTToHistory(record) {
+  try {
+    const d = record.result;
+    if (!d || !d.is_tech_waste) return;
+    const history = JSON.parse(localStorage.getItem('ecotech_history') || '[]');
+    if (history.some(item => item.id === record.id)) return;
+
+    history.unshift({
+      id: record.id,
+      date: new Date(record.timestamp || Date.now()).toLocaleString('es-CO', { dateStyle: 'short', timeStyle: 'short' }),
+      name: '[IoT] ' + (d.item_name || 'Componente RAEE'),
+      category: d.category || 'General',
+      status: d.recyclability_status || 'Reciclable',
+      statusColor: d.status_color || 'green',
+      materials: (d.materials_recoverable || []).join(', '),
+      disposal: d.disposal_guide || 'Punto limpio autorizado.',
+      thumb: ''
+    });
+    if (history.length > 25) history.pop();
+    localStorage.setItem('ecotech_history', JSON.stringify(history));
+    if (typeof window.updateHistoryBadge === 'function') {
+      window.updateHistoryBadge();
+    }
+  } catch (e) {
+    console.error('Error guardando historial IoT:', e);
+  }
+}
+
+async function pollIoTLatest(isInitial = false) {
+  if (!iotLiveActive) return;
+  try {
+    const resp = await fetch('/api/iot-latest', { cache: 'no-store' });
+    if (!resp.ok) return;
+    const payload = await resp.json();
+
+    if (!payload.connected) {
+      if (iotStatusText) iotStatusText.textContent = 'Redis no conectado en Vercel';
+      return;
+    }
+
+    const latest = payload.latest;
+    if (!latest || !latest.id) {
+      if (iotStatusText) iotStatusText.textContent = 'En línea • Esperando objeto en sensor FC-51...';
+      return;
+    }
+
+    if (isInitial && lastSeenIoTId === null) {
+      // Al activar, memorizamos el último ID previo para no abrir un escaneo viejo de golpe
+      lastSeenIoTId = latest.id;
+      const hora = new Date(latest.timestamp).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' });
+      if (iotStatusText) iotStatusText.textContent = `En línea • Último escaneo: ${hora} (esperando nuevo...)`;
+      return;
+    }
+
+    if (latest.id !== lastSeenIoTId) {
+      lastSeenIoTId = latest.id;
+      const hora = new Date(latest.timestamp).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      if (iotStatusText) iotStatusText.textContent = `Escaneo recibido (${hora}) • ${latest.deviceId || 'EcoScan-01'}`;
+      renderResults(latest.result, true);
+      saveIoTToHistory(latest);
+      if (typeof window.showToast === 'function') {
+        window.showToast('📡 ¡Nuevo diagnóstico recibido desde EcoScan IoT!');
+      }
+    }
+  } catch (err) {
+    console.error('Error polling IoT:', err);
+  }
+}
+
+function toggleIoTLiveMode() {
+  iotLiveActive = !iotLiveActive;
+
+  if (iotLiveActive) {
+    lastSeenIoTId = null;
+    if (iotStatusDot) iotStatusDot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping shrink-0';
+    if (iotStatusText) iotStatusText.textContent = 'Conectando con EcoScan (ESP32-CAM)...';
+    if (btnToggleIoT) {
+      btnToggleIoT.textContent = 'Detener';
+      btnToggleIoT.className = 'px-3.5 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 font-bold text-xs shrink-0 transition cursor-pointer';
+    }
+    pollIoTLatest(true);
+    iotPollTimer = setInterval(() => pollIoTLatest(false), 2500);
+  } else {
+    if (iotPollTimer) clearInterval(iotPollTimer);
+    iotPollTimer = null;
+    if (iotStatusDot) iotStatusDot.className = 'w-2.5 h-2.5 rounded-full bg-slate-500 shrink-0';
+    if (iotStatusText) iotStatusText.textContent = 'Desactivado • Toca Activar para ver escaneos en vivo';
+    if (btnToggleIoT) {
+      btnToggleIoT.textContent = 'Activar';
+      btnToggleIoT.className = 'px-3.5 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 font-bold text-xs shrink-0 transition cursor-pointer';
+    }
   }
 }

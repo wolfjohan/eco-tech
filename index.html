@@ -370,11 +370,15 @@
           <p class="text-white font-bold text-sm mt-0.5">Universidad ECCI</p>
           <p class="text-slate-400 text-xs">Facultad de Ingeniería • Bogotá, Colombia</p>
         </div>
-        <div class="bg-slate-900/80 p-3.5 rounded-2xl border border-slate-800 space-y-1">
-          <p class="text-slate-400 text-[11px] uppercase tracking-wider font-semibold">Equipo de Desarrollo</p>
+        <div class="bg-slate-900/80 p-3.5 rounded-2xl border border-slate-800 space-y-1.5">
+          <p class="text-slate-400 text-[11px] uppercase tracking-wider font-semibold">Equipo de Desarrollo — Seminario IoT 2026-2</p>
           <div class="flex items-center justify-between text-white font-medium text-xs">
             <span>Johan Steven Rojas Diaz</span>
-            <span class="text-emerald-400 font-mono text-[11px]">Código: 47155</span>
+            <span class="text-emerald-400 font-mono text-[11px]">Cód. 47155</span>
+          </div>
+          <div class="flex items-center justify-between text-white font-medium text-xs">
+            <span>Erick Nicolás Vaquiro Herrera</span>
+            <span class="text-emerald-400 font-mono text-[11px]">Cód. 150788</span>
           </div>
         </div>
         <div class="bg-slate-900/80 p-3.5 rounded-2xl border border-slate-800 space-y-1.5">
@@ -477,6 +481,20 @@
     <section class="relative bg-gradient-to-b from-[#11202a] to-[#0c161d] border border-emerald-500/40 rounded-3xl p-6 text-center shadow-[0_0_25px_-5px_rgba(16,185,129,0.25)]">
       <h2 class="text-xl sm:text-2xl font-bold text-white leading-snug">¿Tienes un aparato o<br/>componente en desuso?</h2>
       <p class="text-sm text-slate-300/90 mt-2.5 leading-relaxed px-2">Toma una foto con tu celular y la IA dirá si es reciclable, materiales valiosos y cómo desecharlo de forma segura.</p>
+    </section>
+
+        <!-- PANEL DE SINCRONIZACIÓN ESCÁNER IoT (ECOSCAN) -->
+    <section class="bg-[#101722]/95 border border-cyan-500/35 rounded-2xl px-4 py-3 flex items-center justify-between gap-3 shadow-lg">
+      <div class="flex items-center gap-3 min-w-0">
+        <span id="iotStatusDot" class="w-2.5 h-2.5 rounded-full bg-slate-500 shrink-0"></span>
+        <div class="min-w-0">
+          <p class="text-xs font-bold text-cyan-300 uppercase tracking-wider">📡 Escáner IoT EcoScan</p>
+          <p id="iotStatusText" class="text-[11px] text-slate-400 truncate">Desactivado • Toca Activar para ver escaneos en vivo</p>
+        </div>
+      </div>
+      <button id="btnToggleIoT" type="button" class="px-3.5 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 font-bold text-xs shrink-0 transition cursor-pointer">
+        Activar
+      </button>
     </section>
 
     <!-- ÁREA DE ESCÁNER HUD -->
@@ -588,7 +606,8 @@
       <div id="resultCard" class="bg-[#111b27] border border-emerald-500/30 rounded-3xl p-6 space-y-5 shadow-2xl">
         <div class="flex items-start justify-between gap-3">
           <div>
-            <span id="resultCategory" class="text-xs font-bold uppercase tracking-wider text-emerald-400">Categoría</span>
+            <span id="iotSourceBadge" class="hidden inline-block mb-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">📡 Recibido desde EcoScan (ESP32-CAM)</span>
+            <span id="resultCategory" class="block text-xs font-bold uppercase tracking-wider text-emerald-400">Categoría</span>
             <h3 id="resultName" class="text-2xl font-extrabold text-white mt-1 leading-snug">Nombre del Objeto</h3>
           </div>
           <span id="statusBadge" class="px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-bold shrink-0">Reciclable</span>
