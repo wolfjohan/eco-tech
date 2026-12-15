@@ -1,5 +1,7 @@
 import { createClient } from 'redis';
 
+const HEARTBEAT_KEY = 'ecotech:iot:heartbeat';
+
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Credentials', true);
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -19,6 +21,8 @@ export default async function handler(req, res) {
   if (!redisUrl) {
     return res.status(200).json({
       connected: false,
+      online: false,
+      lastSeen: null,
       latest: null,
       message: 'Variable REDIS_URL no configurada en Vercel.'
     });
@@ -34,21 +38,29 @@ export default async function handler(req, res) {
 
   try {
     await client.connect();
-    const rawLatest = await client.get('ecotech:iot:latest');
+    const [rawLatest, rawHeartbeat] = await Promise.all([
+      client.get('ecotech:iot:latest'),
+      client.get(HEARTBEAT_KEY)
+    ]);
+
     const latest = rawLatest ? JSON.parse(rawLatest) : null;
+    const lastSeen = rawHeartbeat ? Number(rawHeartbeat) : null;
+    const online = Boolean(lastSeen);
 
     if (req.query?.history === '1') {
       const rawHistory = await client.lRange('ecotech:iot:history', 0, 19);
       const history = rawHistory.map((item) => {
         try { return JSON.parse(item); } catch { return null; }
       }).filter(Boolean);
-      return res.status(200).json({ connected: true, latest, history });
+      return res.status(200).json({ connected: true, online, lastSeen, latest, history });
     }
 
-    return res.status(200).json({ connected: true, latest });
+    return res.status(200).json({ connected: true, online, lastSeen, latest });
   } catch (error) {
     return res.status(500).json({
       connected: false,
+      online: false,
+      lastSeen: null,
       latest: null,
       error: 'Error consultando Redis: ' + error.message
     });

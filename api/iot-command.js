@@ -1,7 +1,9 @@
 import { createClient } from 'redis';
 
 const COMMAND_KEY = 'ecotech:iot:command';
+const HEARTBEAT_KEY = 'ecotech:iot:heartbeat';
 const COMMAND_TTL_SECONDS = 30;
+const HEARTBEAT_TTL_SECONDS = 10;
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Credentials', true);
@@ -51,7 +53,10 @@ export default async function handler(req, res) {
       return res.status(200).json({ ok: true, queued: true, ...payload });
     }
 
-    // GET desde la ESP32-CAM: consulta si hay orden pendiente y la consume una sola vez
+    // GET desde la ESP32-CAM: registra latido (heartbeat) de presencia por 10 s
+    await client.set(HEARTBEAT_KEY, String(Date.now()), { EX: HEARTBEAT_TTL_SECONDS });
+
+    // Consulta si hay orden pendiente y la consume una sola vez
     const rawCmd = await client.get(COMMAND_KEY);
     if (!rawCmd) {
       return res.status(200).json({ capture: false });

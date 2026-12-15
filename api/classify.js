@@ -1,6 +1,6 @@
 import { createClient } from 'redis';
 
-async function saveIoTScanToRedis(parsedResult, deviceId = 'EcoScan-01') {
+async function saveIoTScanToRedis(parsedResult, deviceId = 'EcoScan-01', imageDataUrl = null) {
   const redisUrl = (process.env.REDIS_URL || '').trim();
   if (!redisUrl) return false;
 
@@ -14,16 +14,21 @@ async function saveIoTScanToRedis(parsedResult, deviceId = 'EcoScan-01') {
 
   try {
     await client.connect();
-    const record = {
+    const baseRecord = {
       id: Date.now(),
       timestamp: new Date().toISOString(),
       source: 'esp32-cam',
       deviceId,
       result: parsedResult
     };
-    const serialized = JSON.stringify(record);
-    await client.set('ecotech:iot:latest', serialized, { EX: 86400 });
-    await client.lPush('ecotech:iot:history', serialized);
+
+    // Guardar foto en el registro más reciente (límite seguro ~350 KB) para mostrarla en vivo en la web
+    const latestRecord = (imageDataUrl && imageDataUrl.length <= 350000)
+      ? { ...baseRecord, imageDataUrl }
+      : baseRecord;
+
+    await client.set('ecotech:iot:latest', JSON.stringify(latestRecord), { EX: 86400 });
+    await client.lPush('ecotech:iot:history', JSON.stringify(baseRecord));
     await client.lTrim('ecotech:iot:history', 0, 19);
     return true;
   } catch (err) {
@@ -185,9 +190,10 @@ Si el objeto en la imagen NO es un desecho tecnológico o electrónico, devuelve
       parsedResult = JSON.parse(cleanedText);
     }
 
-    // Si el escaneo proviene del hardware IoT (ESP32-CAM), guardarlo en Redis para sincronización en vivo
+    // Si el escaneo proviene del hardware IoT (ESP32-CAM), guardarlo en Redis con su foto para mostrarlo en vivo
     if (source === 'esp32-cam' || source === 'iot') {
-      const saved = await saveIoTScanToRedis(parsedResult, deviceId || 'EcoScan-01');
+      const imageDataUrl = `data:${validMimeType};base64,${cleanBase64}`;
+      const saved = await saveIoTScanToRedis(parsedResult, deviceId || 'EcoScan-01', imageDataUrl);
       parsedResult.iot_synced = saved;
     }
 
