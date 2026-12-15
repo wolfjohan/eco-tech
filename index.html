@@ -483,17 +483,22 @@
       <p class="text-sm text-slate-300/90 mt-2.5 leading-relaxed px-2">Toma una foto con tu celular y la IA dirá si es reciclable, materiales valiosos y cómo desecharlo de forma segura.</p>
     </section>
 
-        <!-- PANEL DE SINCRONIZACIÓN ESCÁNER IoT (ECOSCAN) -->
-    <section class="bg-[#101722]/95 border border-cyan-500/35 rounded-2xl px-4 py-3 flex items-center justify-between gap-3 shadow-lg">
-      <div class="flex items-center gap-3 min-w-0">
-        <span id="iotStatusDot" class="w-2.5 h-2.5 rounded-full bg-slate-500 shrink-0"></span>
-        <div class="min-w-0">
-          <p class="text-xs font-bold text-cyan-300 uppercase tracking-wider">📡 Escáner IoT EcoScan</p>
-          <p id="iotStatusText" class="text-[11px] text-slate-400 truncate">Desactivado • Toca Activar para ver escaneos en vivo</p>
+        <!-- PANEL DE SINCRONIZACIÓN Y DISPARO REMOTO ESCÁNER IoT (ECOSCAN) -->
+    <section class="bg-[#101722]/95 border border-cyan-500/35 rounded-2xl p-4 space-y-3 shadow-lg">
+      <div class="flex items-center justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+          <span id="iotStatusDot" class="w-2.5 h-2.5 rounded-full bg-slate-500 shrink-0"></span>
+          <div class="min-w-0">
+            <p class="text-xs font-bold text-cyan-300 uppercase tracking-wider">📡 Escáner IoT EcoScan</p>
+            <p id="iotStatusText" class="text-[11px] text-slate-400 truncate">Desactivado • Toca Activar o Tomar foto IoT</p>
+          </div>
         </div>
+        <button id="btnToggleIoT" type="button" class="px-3.5 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 font-bold text-xs shrink-0 transition cursor-pointer">
+          Activar
+        </button>
       </div>
-      <button id="btnToggleIoT" type="button" class="px-3.5 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 font-bold text-xs shrink-0 transition cursor-pointer">
-        Activar
+      <button id="btnTriggerIoT" type="button" class="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-cyan-500/20 to-emerald-500/20 hover:from-cyan-500/30 hover:to-emerald-500/30 text-cyan-200 border border-cyan-400/45 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition cursor-pointer shadow-sm">
+        📸 Tomar foto con EcoScan IoT
       </button>
     </section>
 

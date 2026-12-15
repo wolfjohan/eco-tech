@@ -29,6 +29,7 @@ const envValue = document.getElementById('envValue');
 
 // Controles Modo Escáner IoT (EcoScan)
 const btnToggleIoT = document.getElementById('btnToggleIoT');
+const btnTriggerIoT = document.getElementById('btnTriggerIoT');
 const iotStatusDot = document.getElementById('iotStatusDot');
 const iotStatusText = document.getElementById('iotStatusText');
 const iotSourceBadge = document.getElementById('iotSourceBadge');
@@ -39,6 +40,8 @@ let currentMimeType = 'image/jpeg';
 let iotLiveActive = false;
 let iotPollTimer = null;
 let lastSeenIoTId = null;
+let iotCapturePending = false;
+let iotCaptureTimeout = null;
 
 // Registrar Service Worker para PWA
 if ('serviceWorker' in navigator) {
@@ -60,6 +63,9 @@ btnAnalyze.addEventListener('click', analyzeImage);
 
 if (btnToggleIoT) {
   btnToggleIoT.addEventListener('click', toggleIoTLiveMode);
+}
+if (btnTriggerIoT) {
+  btnTriggerIoT.addEventListener('click', triggerIoTCapture);
 }
 
 // Redimensionar imagen para optimizar envío desde celular
@@ -241,7 +247,7 @@ function renderResults(data, fromIoT = false) {
   }
 }
 
-// ================= SINCRONIZACIÓN EN VIVO CON ESCÁNER IoT (ECOSCAN) =================
+// ================= SINCRONIZACIÓN Y DISPARO REMOTO ESCÁNER IoT (ECOSCAN) =================
 function saveIoTToHistory(record) {
   try {
     const d = record.result;
@@ -270,6 +276,117 @@ function saveIoTToHistory(record) {
   }
 }
 
+function setTriggerButtonState(busy) {
+  iotCapturePending = busy;
+  if (!btnTriggerIoT) return;
+  btnTriggerIoT.disabled = busy;
+  if (busy) {
+    btnTriggerIoT.textContent = '⏳ Esperando foto de EcoScan...';
+    btnTriggerIoT.classList.add('opacity-70', 'cursor-wait');
+  } else {
+    btnTriggerIoT.textContent = '📸 Tomar foto con EcoScan IoT';
+    btnTriggerIoT.classList.remove('opacity-70', 'cursor-wait');
+  }
+}
+
+function clearPendingCapture() {
+  if (iotCaptureTimeout) {
+    clearTimeout(iotCaptureTimeout);
+    iotCaptureTimeout = null;
+  }
+  setTriggerButtonState(false);
+}
+
+async function startIoTLiveMode() {
+  if (iotLiveActive) return;
+  iotLiveActive = true;
+  lastSeenIoTId = null;
+
+  if (iotStatusDot) iotStatusDot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping shrink-0';
+  if (iotStatusText) iotStatusText.textContent = 'Conectando con EcoScan (ESP32-CAM)...';
+  if (btnToggleIoT) {
+    btnToggleIoT.textContent = 'Detener';
+    btnToggleIoT.className = 'px-3.5 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 font-bold text-xs shrink-0 transition cursor-pointer';
+  }
+
+  await pollIoTLatest(true);
+  iotPollTimer = setInterval(() => pollIoTLatest(false), 1800);
+}
+
+function stopIoTLiveMode() {
+  iotLiveActive = false;
+  clearPendingCapture();
+  if (iotPollTimer) clearInterval(iotPollTimer);
+  iotPollTimer = null;
+
+  if (iotStatusDot) iotStatusDot.className = 'w-2.5 h-2.5 rounded-full bg-slate-500 shrink-0';
+  if (iotStatusText) iotStatusText.textContent = 'Desactivado • Toca Activar o Tomar foto IoT';
+  if (btnToggleIoT) {
+    btnToggleIoT.textContent = 'Activar';
+    btnToggleIoT.className = 'px-3.5 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 font-bold text-xs shrink-0 transition cursor-pointer';
+  }
+}
+
+async function toggleIoTLiveMode() {
+  if (iotLiveActive) {
+    stopIoTLiveMode();
+  } else {
+    await startIoTLiveMode();
+  }
+}
+
+async function triggerIoTCapture() {
+  if (iotCapturePending) return;
+
+  try {
+    // Asegurar que el modo en vivo esté activo y conocer el último ID previo antes de disparar
+    if (!iotLiveActive) {
+      await startIoTLiveMode();
+    }
+
+    setTriggerButtonState(true);
+    if (iotStatusText) iotStatusText.textContent = 'Enviando orden a EcoScan (ESP32-CAM)...';
+
+    uploadSection.classList.add('hidden');
+    resultsSection.classList.add('hidden');
+    loadingSection.classList.remove('hidden');
+
+    const resp = await fetch('/api/iot-command', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deviceId: 'EcoScan-01' })
+    });
+
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) {
+      throw new Error(data.error || 'No se pudo enviar la orden al servidor.');
+    }
+
+    if (iotStatusText) iotStatusText.textContent = 'Orden enviada • Esperando foto de la ESP32-CAM...';
+
+    // Tiempo máximo de espera si la ESP32-CAM está apagada o sin Wi-Fi
+    iotCaptureTimeout = setTimeout(() => {
+      if (!iotCapturePending) return;
+      clearPendingCapture();
+      loadingSection.classList.add('hidden');
+      uploadSection.classList.remove('hidden');
+      if (iotStatusText) iotStatusText.textContent = 'Sin respuesta de EcoScan • Verifica Wi-Fi y energía';
+      if (typeof window.showToast === 'function') {
+        window.showToast('⚠️ La ESP32-CAM no respondió a tiempo. Verifica energía y Wi-Fi.');
+      } else {
+        alert('La ESP32-CAM no respondió a tiempo. Verifica que esté encendida y conectada al Wi-Fi.');
+      }
+    }, 25000);
+  } catch (err) {
+    console.error('Error enviando orden IoT:', err);
+    clearPendingCapture();
+    loadingSection.classList.add('hidden');
+    uploadSection.classList.remove('hidden');
+    if (iotStatusText) iotStatusText.textContent = 'Error al enviar orden remota';
+    alert('Error al activar EcoScan IoT: ' + err.message);
+  }
+}
+
 async function pollIoTLatest(isInitial = false) {
   if (!iotLiveActive) return;
   try {
@@ -284,20 +401,25 @@ async function pollIoTLatest(isInitial = false) {
 
     const latest = payload.latest;
     if (!latest || !latest.id) {
-      if (iotStatusText) iotStatusText.textContent = 'En línea • Esperando objeto en sensor FC-51...';
+      if (!iotCapturePending && iotStatusText) {
+        iotStatusText.textContent = 'En línea • Listo para tomar foto desde la app';
+      }
       return;
     }
 
     if (isInitial && lastSeenIoTId === null) {
       // Al activar, memorizamos el último ID previo para no abrir un escaneo viejo de golpe
       lastSeenIoTId = latest.id;
-      const hora = new Date(latest.timestamp).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' });
-      if (iotStatusText) iotStatusText.textContent = `En línea • Último escaneo: ${hora} (esperando nuevo...)`;
+      if (!iotCapturePending && iotStatusText) {
+        const hora = new Date(latest.timestamp).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' });
+        iotStatusText.textContent = `En línea • Último escaneo: ${hora} (listo para capturar)`;
+      }
       return;
     }
 
     if (latest.id !== lastSeenIoTId) {
       lastSeenIoTId = latest.id;
+      clearPendingCapture();
       const hora = new Date(latest.timestamp).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
       if (iotStatusText) iotStatusText.textContent = `Escaneo recibido (${hora}) • ${latest.deviceId || 'EcoScan-01'}`;
       renderResults(latest.result, true);
@@ -308,30 +430,5 @@ async function pollIoTLatest(isInitial = false) {
     }
   } catch (err) {
     console.error('Error polling IoT:', err);
-  }
-}
-
-function toggleIoTLiveMode() {
-  iotLiveActive = !iotLiveActive;
-
-  if (iotLiveActive) {
-    lastSeenIoTId = null;
-    if (iotStatusDot) iotStatusDot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping shrink-0';
-    if (iotStatusText) iotStatusText.textContent = 'Conectando con EcoScan (ESP32-CAM)...';
-    if (btnToggleIoT) {
-      btnToggleIoT.textContent = 'Detener';
-      btnToggleIoT.className = 'px-3.5 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 font-bold text-xs shrink-0 transition cursor-pointer';
-    }
-    pollIoTLatest(true);
-    iotPollTimer = setInterval(() => pollIoTLatest(false), 2500);
-  } else {
-    if (iotPollTimer) clearInterval(iotPollTimer);
-    iotPollTimer = null;
-    if (iotStatusDot) iotStatusDot.className = 'w-2.5 h-2.5 rounded-full bg-slate-500 shrink-0';
-    if (iotStatusText) iotStatusText.textContent = 'Desactivado • Toca Activar para ver escaneos en vivo';
-    if (btnToggleIoT) {
-      btnToggleIoT.textContent = 'Activar';
-      btnToggleIoT.className = 'px-3.5 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 font-bold text-xs shrink-0 transition cursor-pointer';
-    }
   }
 }
