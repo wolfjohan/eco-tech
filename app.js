@@ -6,6 +6,7 @@ const btnGallery = document.getElementById('btnGallery');
 const btnAnalyze = document.getElementById('btnAnalyze');
 const btnRemoveImage = document.getElementById('btnRemoveImage');
 const btnReset = document.getElementById('btnReset');
+const btnSpeakResult = document.getElementById('btnSpeakResult');
 
 const placeholderUI = document.getElementById('placeholderUI');
 const previewContainer = document.getElementById('previewContainer');
@@ -48,6 +49,9 @@ let iotCapturePending = false;
 let iotCaptureTimeout = null;
 let iotDeviceOnline = false;
 
+let lastRenderedData = null;
+let isSpeaking = false;
+
 // Registrar Service Worker para PWA
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
@@ -72,6 +76,9 @@ if (btnToggleIoT) {
 if (btnTriggerIoT) {
   btnTriggerIoT.addEventListener('click', triggerIoTCapture);
 }
+if (btnSpeakResult) {
+  btnSpeakResult.addEventListener('click', toggleSpeakResult);
+}
 
 // Monitor automático de estado "En línea / Desconectada" al abrir la página
 window.addEventListener('load', () => {
@@ -80,6 +87,98 @@ window.addEventListener('load', () => {
     if (!iotLiveActive) checkIoTHeartbeat();
   }, 3500);
 });
+
+window.addEventListener('beforeunload', stopSpeaking);
+
+// ================= LECTURA EN VOZ ALTA (ACCESIBILIDAD) =================
+function setSpeakButtonState(speaking) {
+  isSpeaking = speaking;
+  if (!btnSpeakResult) return;
+  if (speaking) {
+    btnSpeakResult.innerHTML = '<span>⏹️ Detener lectura en voz alta</span>';
+    btnSpeakResult.className = 'w-full py-3.5 px-4 rounded-2xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-500/45 font-bold text-sm sm:text-base flex items-center justify-center gap-2 active:scale-95 transition shadow-md cursor-pointer';
+  } else {
+    btnSpeakResult.innerHTML = '<span>🔊 Escuchar diagnóstico en voz alta</span>';
+    btnSpeakResult.className = 'w-full py-3.5 px-4 rounded-2xl bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 border border-cyan-500/40 font-bold text-sm sm:text-base flex items-center justify-center gap-2 active:scale-95 transition shadow-md cursor-pointer';
+  }
+}
+
+function stopSpeaking() {
+  if ('speechSynthesis' in window) {
+    window.speechSynthesis.cancel();
+  }
+  setSpeakButtonState(false);
+}
+
+function getBestSpanishVoice() {
+  if (!('speechSynthesis' in window)) return null;
+  const voices = window.speechSynthesis.getVoices() || [];
+  return (
+    voices.find(v => v.lang && v.lang.toLowerCase() === 'es-co') ||
+    voices.find(v => v.lang && v.lang.toLowerCase().startsWith('es-419')) ||
+    voices.find(v => v.lang && v.lang.toLowerCase().startsWith('es-mx')) ||
+    voices.find(v => v.lang && v.lang.toLowerCase().startsWith('es-us')) ||
+    voices.find(v => v.lang && v.lang.toLowerCase().startsWith('es')) ||
+    null
+  );
+}
+
+function buildSpeechScript(data) {
+  if (!data) return '';
+  if (data.is_tech_waste === false) {
+    return data.message || 'El objeto fotografiado no parece ser un desecho tecnológico o electrónico.';
+  }
+
+  const parts = [
+    `Diagnóstico de EcoTech IA.`,
+    `Objeto identificado: ${data.item_name || 'componente electrónico'}.`,
+    `Categoría: ${data.category || 'desecho tecnológico general'}.`,
+    `Estado: ${data.recyclability_status || 'reciclable'}.`
+  ];
+
+  if (Array.isArray(data.materials_recoverable) && data.materials_recoverable.length > 0) {
+    parts.push(`Materiales recuperables: ${data.materials_recoverable.join(', ')}.`);
+  }
+  if (data.disposal_guide) {
+    parts.push(`Cómo desecharlo: ${data.disposal_guide}`);
+  }
+  if (data.safety_warnings) {
+    parts.push(`Precauciones: ${data.safety_warnings}`);
+  }
+
+  return parts.join(' ');
+}
+
+function toggleSpeakResult() {
+  if (!('speechSynthesis' in window)) {
+    alert('Tu navegador no soporta lectura en voz alta.');
+    return;
+  }
+
+  if (isSpeaking || window.speechSynthesis.speaking) {
+    stopSpeaking();
+    return;
+  }
+
+  const text = buildSpeechScript(lastRenderedData);
+  if (!text) return;
+
+  window.speechSynthesis.cancel();
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.lang = 'es-CO';
+  utterance.rate = 1.0;
+  utterance.pitch = 1.0;
+
+  const voice = getBestSpanishVoice();
+  if (voice) utterance.voice = voice;
+
+  utterance.onstart = () => setSpeakButtonState(true);
+  utterance.onend = () => setSpeakButtonState(false);
+  utterance.onerror = () => setSpeakButtonState(false);
+
+  setSpeakButtonState(true);
+  window.speechSynthesis.speak(utterance);
+}
 
 // Redimensionar imagen para optimizar envío desde celular
 async function compressImage(file, maxDimension = 1024, quality = 0.8) {
@@ -154,6 +253,8 @@ function resetSelection() {
 }
 
 function resetAll() {
+  stopSpeaking();
+  lastRenderedData = null;
   resetSelection();
   resultsSection.classList.add('hidden');
   uploadSection.classList.remove('hidden');
@@ -165,6 +266,7 @@ function resetAll() {
 async function analyzeImage() {
   if (!currentBase64) return;
 
+  stopSpeaking();
   uploadSection.classList.add('hidden');
   loadingSection.classList.remove('hidden');
   resultsSection.classList.add('hidden');
@@ -196,6 +298,9 @@ async function analyzeImage() {
 }
 
 function renderResults(data, fromIoT = false, iotMeta = null) {
+  stopSpeaking();
+  lastRenderedData = data;
+
   resultsSection.classList.remove('hidden');
   if (fromIoT) {
     uploadSection.classList.add('hidden');
@@ -409,6 +514,7 @@ async function triggerIoTCapture() {
   if (iotCapturePending) return;
 
   try {
+    stopSpeaking();
     // Asegurar que el modo en vivo esté activo y conocer el último ID previo antes de disparar
     if (!iotLiveActive) {
       await startIoTLiveMode();
