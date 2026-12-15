@@ -52,6 +52,7 @@ let iotDeviceOnline = false;
 
 let lastRenderedData = null;
 let isSpeaking = false;
+let currentUtterance = null;
 let autoSpeakIoT = localStorage.getItem('ecotech_auto_speak') === 'true';
 
 // Registrar Service Worker para PWA
@@ -109,13 +110,12 @@ window.addEventListener('beforeunload', stopSpeaking);
 
 // ================= LECTURA EN VOZ ALTA Y MODO PRESENTACIÓN =================
 function primeSpeechSynthesis() {
-  // Desbloquea la síntesis de voz en navegadores móviles tras interacción del usuario
   if (!('speechSynthesis' in window)) return;
   try {
     window.speechSynthesis.getVoices();
-    const primer = new SpeechSynthesisUtterance('');
-    primer.volume = 0;
-    window.speechSynthesis.speak(primer);
+    if (window.speechSynthesis.paused) {
+      window.speechSynthesis.resume();
+    }
   } catch (_) {}
 }
 
@@ -132,9 +132,10 @@ function setSpeakButtonState(speaking) {
 }
 
 function stopSpeaking() {
-  if ('speechSynthesis' in window) {
+  if ('speechSynthesis' in window && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) {
     window.speechSynthesis.cancel();
   }
+  currentUtterance = null;
   setSpeakButtonState(false);
 }
 
@@ -186,21 +187,39 @@ function speakCurrentResult(silentOnUnsupported = false) {
   const text = buildSpeechScript(lastRenderedData);
   if (!text) return;
 
-  window.speechSynthesis.cancel();
-  const utterance = new SpeechSynthesisUtterance(text);
-  utterance.lang = 'es-CO';
-  utterance.rate = 1.0;
-  utterance.pitch = 1.0;
+  const startNow = () => {
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = 'es-CO';
+    utterance.rate = 1.0;
+    utterance.pitch = 1.0;
 
-  const voice = getBestSpanishVoice();
-  if (voice) utterance.voice = voice;
+    const voice = getBestSpanishVoice();
+    if (voice) utterance.voice = voice;
 
-  utterance.onstart = () => setSpeakButtonState(true);
-  utterance.onend = () => setSpeakButtonState(false);
-  utterance.onerror = () => setSpeakButtonState(false);
+    utterance.onstart = () => setSpeakButtonState(true);
+    utterance.onend = () => {
+      currentUtterance = null;
+      setSpeakButtonState(false);
+    };
+    utterance.onerror = () => {
+      currentUtterance = null;
+      setSpeakButtonState(false);
+    };
 
-  setSpeakButtonState(true);
-  window.speechSynthesis.speak(utterance);
+    currentUtterance = utterance;
+    setSpeakButtonState(true);
+    if (window.speechSynthesis.paused) {
+      window.speechSynthesis.resume();
+    }
+    window.speechSynthesis.speak(utterance);
+  };
+
+  if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+    window.speechSynthesis.cancel();
+    setTimeout(startNow, 180);
+  } else {
+    startNow();
+  }
 }
 
 function toggleSpeakResult() {
@@ -336,7 +355,9 @@ async function analyzeImage() {
 }
 
 function renderResults(data, fromIoT = false, iotMeta = null) {
-  stopSpeaking();
+  if (isSpeaking || ('speechSynthesis' in window && window.speechSynthesis.speaking)) {
+    stopSpeaking();
+  }
   lastRenderedData = data;
 
   resultsSection.classList.remove('hidden');
