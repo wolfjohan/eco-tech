@@ -304,6 +304,7 @@ async function analyzeImage() {
   if (!currentBase64) return;
 
   stopSpeaking();
+  if (autoSpeakIoT) primeSpeechSynthesis();
   uploadSection.classList.add('hidden');
   loadingSection.classList.remove('hidden');
   resultsSection.classList.add('hidden');
@@ -370,7 +371,7 @@ function renderResults(data, fromIoT = false, iotMeta = null) {
     notWasteAlert.classList.remove('hidden');
     notWasteMessage.textContent = data.message || 'El objeto fotografiado no parece ser un desecho tecnológico o electrónico.';
     resultCard.classList.add('hidden');
-    if (fromIoT && autoSpeakIoT) {
+    if (autoSpeakIoT) {
       setTimeout(() => speakCurrentResult(true), 250);
     }
     return;
@@ -426,7 +427,7 @@ function renderResults(data, fromIoT = false, iotMeta = null) {
   }
 
   // Si está activo el Modo Presentación, leer automáticamente al llegar el resultado IoT
-  if (fromIoT && autoSpeakIoT) {
+  if (autoSpeakIoT) {
     setTimeout(() => speakCurrentResult(true), 250);
   }
 }
