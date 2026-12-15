@@ -33,15 +33,20 @@ const btnTriggerIoT = document.getElementById('btnTriggerIoT');
 const iotStatusDot = document.getElementById('iotStatusDot');
 const iotStatusText = document.getElementById('iotStatusText');
 const iotSourceBadge = document.getElementById('iotSourceBadge');
+const iotPhotoCard = document.getElementById('iotPhotoCard');
+const iotCapturedImage = document.getElementById('iotCapturedImage');
+const iotPhotoTimestamp = document.getElementById('iotPhotoTimestamp');
 
 let currentBase64 = null;
 let currentMimeType = 'image/jpeg';
 
 let iotLiveActive = false;
 let iotPollTimer = null;
+let iotHeartbeatTimer = null;
 let lastSeenIoTId = null;
 let iotCapturePending = false;
 let iotCaptureTimeout = null;
+let iotDeviceOnline = false;
 
 // Registrar Service Worker para PWA
 if ('serviceWorker' in navigator) {
@@ -67,6 +72,14 @@ if (btnToggleIoT) {
 if (btnTriggerIoT) {
   btnTriggerIoT.addEventListener('click', triggerIoTCapture);
 }
+
+// Monitor automático de estado "En línea / Desconectada" al abrir la página
+window.addEventListener('load', () => {
+  checkIoTHeartbeat();
+  iotHeartbeatTimer = setInterval(() => {
+    if (!iotLiveActive) checkIoTHeartbeat();
+  }, 3500);
+});
 
 // Redimensionar imagen para optimizar envío desde celular
 async function compressImage(file, maxDimension = 1024, quality = 0.8) {
@@ -145,6 +158,8 @@ function resetAll() {
   resultsSection.classList.add('hidden');
   uploadSection.classList.remove('hidden');
   if (iotSourceBadge) iotSourceBadge.classList.add('hidden');
+  if (iotPhotoCard) iotPhotoCard.classList.add('hidden');
+  if (iotCapturedImage) iotCapturedImage.src = '';
 }
 
 async function analyzeImage() {
@@ -180,7 +195,7 @@ async function analyzeImage() {
   }
 }
 
-function renderResults(data, fromIoT = false) {
+function renderResults(data, fromIoT = false, iotMeta = null) {
   resultsSection.classList.remove('hidden');
   if (fromIoT) {
     uploadSection.classList.add('hidden');
@@ -188,6 +203,25 @@ function renderResults(data, fromIoT = false) {
   }
   if (iotSourceBadge) {
     iotSourceBadge.classList.toggle('hidden', !fromIoT);
+  }
+
+  // Mostrar u ocultar la foto real capturada por la ESP32-CAM
+  if (iotPhotoCard && iotCapturedImage) {
+    if (fromIoT && iotMeta && iotMeta.imageDataUrl) {
+      iotCapturedImage.src = iotMeta.imageDataUrl;
+      if (iotPhotoTimestamp) {
+        const hora = new Date(iotMeta.timestamp || Date.now()).toLocaleTimeString('es-CO', {
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit'
+        });
+        iotPhotoTimestamp.textContent = `${hora} • ${iotMeta.deviceId || 'EcoScan-01'}`;
+      }
+      iotPhotoCard.classList.remove('hidden');
+    } else {
+      iotPhotoCard.classList.add('hidden');
+      iotCapturedImage.src = '';
+    }
   }
 
   if (data.is_tech_waste === false) {
@@ -247,7 +281,46 @@ function renderResults(data, fromIoT = false) {
   }
 }
 
-// ================= SINCRONIZACIÓN Y DISPARO REMOTO ESCÁNER IoT (ECOSCAN) =================
+// ================= HEARTBEAT, SINCRONIZACIÓN Y DISPARO REMOTO (ECOSCAN) =================
+function updateDevicePresenceUI(online, customMessage = null) {
+  iotDeviceOnline = Boolean(online);
+
+  if (iotStatusDot) {
+    if (iotCapturePending) {
+      iotStatusDot.className = 'w-2.5 h-2.5 rounded-full bg-cyan-400 animate-ping shrink-0';
+    } else if (iotDeviceOnline) {
+      iotStatusDot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)] animate-pulse shrink-0';
+    } else {
+      iotStatusDot.className = 'w-2.5 h-2.5 rounded-full bg-rose-500/80 shrink-0';
+    }
+  }
+
+  if (iotStatusText && !iotCapturePending) {
+    if (customMessage) {
+      iotStatusText.textContent = customMessage;
+    } else if (iotDeviceOnline) {
+      iotStatusText.textContent = 'En línea • ESP32-CAM conectada y lista para capturar';
+    } else {
+      iotStatusText.textContent = 'Desconectada • Enciende la ESP32-CAM y el Wi-Fi';
+    }
+  }
+}
+
+async function checkIoTHeartbeat() {
+  try {
+    const resp = await fetch('/api/iot-latest', { cache: 'no-store' });
+    if (!resp.ok) return;
+    const payload = await resp.json();
+    if (!payload.connected) {
+      updateDevicePresenceUI(false, 'Redis no conectado en Vercel');
+      return;
+    }
+    updateDevicePresenceUI(payload.online);
+  } catch (err) {
+    console.error('Error verificando heartbeat IoT:', err);
+  }
+}
+
 function saveIoTToHistory(record) {
   try {
     const d = record.result;
@@ -302,8 +375,6 @@ async function startIoTLiveMode() {
   iotLiveActive = true;
   lastSeenIoTId = null;
 
-  if (iotStatusDot) iotStatusDot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping shrink-0';
-  if (iotStatusText) iotStatusText.textContent = 'Conectando con EcoScan (ESP32-CAM)...';
   if (btnToggleIoT) {
     btnToggleIoT.textContent = 'Detener';
     btnToggleIoT.className = 'px-3.5 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 font-bold text-xs shrink-0 transition cursor-pointer';
@@ -319,12 +390,11 @@ function stopIoTLiveMode() {
   if (iotPollTimer) clearInterval(iotPollTimer);
   iotPollTimer = null;
 
-  if (iotStatusDot) iotStatusDot.className = 'w-2.5 h-2.5 rounded-full bg-slate-500 shrink-0';
-  if (iotStatusText) iotStatusText.textContent = 'Desactivado • Toca Activar o Tomar foto IoT';
   if (btnToggleIoT) {
     btnToggleIoT.textContent = 'Activar';
     btnToggleIoT.className = 'px-3.5 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 font-bold text-xs shrink-0 transition cursor-pointer';
   }
+  checkIoTHeartbeat();
 }
 
 async function toggleIoTLiveMode() {
@@ -345,6 +415,7 @@ async function triggerIoTCapture() {
     }
 
     setTriggerButtonState(true);
+    updateDevicePresenceUI(iotDeviceOnline);
     if (iotStatusText) iotStatusText.textContent = 'Enviando orden a EcoScan (ESP32-CAM)...';
 
     uploadSection.classList.add('hidden');
@@ -370,7 +441,7 @@ async function triggerIoTCapture() {
       clearPendingCapture();
       loadingSection.classList.add('hidden');
       uploadSection.classList.remove('hidden');
-      if (iotStatusText) iotStatusText.textContent = 'Sin respuesta de EcoScan • Verifica Wi-Fi y energía';
+      updateDevicePresenceUI(false, 'Sin respuesta de EcoScan • Verifica Wi-Fi y energía');
       if (typeof window.showToast === 'function') {
         window.showToast('⚠️ La ESP32-CAM no respondió a tiempo. Verifica energía y Wi-Fi.');
       } else {
@@ -382,7 +453,7 @@ async function triggerIoTCapture() {
     clearPendingCapture();
     loadingSection.classList.add('hidden');
     uploadSection.classList.remove('hidden');
-    if (iotStatusText) iotStatusText.textContent = 'Error al enviar orden remota';
+    updateDevicePresenceUI(iotDeviceOnline, 'Error al enviar orden remota');
     alert('Error al activar EcoScan IoT: ' + err.message);
   }
 }
@@ -395,25 +466,26 @@ async function pollIoTLatest(isInitial = false) {
     const payload = await resp.json();
 
     if (!payload.connected) {
-      if (iotStatusText) iotStatusText.textContent = 'Redis no conectado en Vercel';
+      updateDevicePresenceUI(false, 'Redis no conectado en Vercel');
       return;
     }
 
+    const isOnline = Boolean(payload.online);
     const latest = payload.latest;
+
     if (!latest || !latest.id) {
-      if (!iotCapturePending && iotStatusText) {
-        iotStatusText.textContent = 'En línea • Listo para tomar foto desde la app';
-      }
+      updateDevicePresenceUI(isOnline);
       return;
     }
 
     if (isInitial && lastSeenIoTId === null) {
       // Al activar, memorizamos el último ID previo para no abrir un escaneo viejo de golpe
       lastSeenIoTId = latest.id;
-      if (!iotCapturePending && iotStatusText) {
-        const hora = new Date(latest.timestamp).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' });
-        iotStatusText.textContent = `En línea • Último escaneo: ${hora} (listo para capturar)`;
-      }
+      const hora = new Date(latest.timestamp).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' });
+      const msg = isOnline
+        ? `En línea • Último escaneo: ${hora} (listo para capturar)`
+        : `Desconectada • Último escaneo: ${hora}`;
+      updateDevicePresenceUI(isOnline, msg);
       return;
     }
 
@@ -421,13 +493,17 @@ async function pollIoTLatest(isInitial = false) {
       lastSeenIoTId = latest.id;
       clearPendingCapture();
       const hora = new Date(latest.timestamp).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-      if (iotStatusText) iotStatusText.textContent = `Escaneo recibido (${hora}) • ${latest.deviceId || 'EcoScan-01'}`;
-      renderResults(latest.result, true);
+      updateDevicePresenceUI(true, `En línea • Escaneo recibido (${hora})`);
+      renderResults(latest.result, true, latest);
       saveIoTToHistory(latest);
       if (typeof window.showToast === 'function') {
         window.showToast('📡 ¡Nuevo diagnóstico recibido desde EcoScan IoT!');
       }
+      return;
     }
+
+    // Mantener el estado de presencia actualizado en cada ciclo
+    updateDevicePresenceUI(isOnline);
   } catch (err) {
     console.error('Error polling IoT:', err);
   }

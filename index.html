@@ -603,6 +603,15 @@
 
     <!-- RESULTADOS DEL ANÁLISIS -->
     <section id="resultsSection" class="hidden space-y-5">
+      <div id="iotPhotoCard" class="hidden bg-[#111b27] border border-cyan-500/40 rounded-3xl p-4 space-y-2.5 shadow-xl">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-bold text-cyan-300 uppercase tracking-wider">📸 Captura en vivo · EcoScan IoT</span>
+          <span id="iotPhotoTimestamp" class="text-[11px] text-slate-400"></span>
+        </div>
+        <div class="w-full rounded-2xl overflow-hidden bg-slate-950 border border-slate-800">
+          <img id="iotCapturedImage" src="" alt="Foto capturada por ESP32-CAM" class="w-full max-h-80 object-contain mx-auto" />
+        </div>
+      </div>
       <div id="notWasteAlert" class="hidden bg-amber-500/10 border border-amber-500/30 rounded-2xl p-4 text-amber-300 text-sm sm:text-base flex items-start gap-3.5">
         <span class="text-xl">⚠️</span>
         <p id="notWasteMessage">No se reconoció un desecho tecnológico.</p>
