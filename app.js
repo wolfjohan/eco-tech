@@ -31,6 +31,7 @@ const envValue = document.getElementById('envValue');
 // Controles Modo Escáner IoT (EcoScan)
 const btnToggleIoT = document.getElementById('btnToggleIoT');
 const btnTriggerIoT = document.getElementById('btnTriggerIoT');
+const toggleAutoSpeak = document.getElementById('toggleAutoSpeak');
 const iotStatusDot = document.getElementById('iotStatusDot');
 const iotStatusText = document.getElementById('iotStatusText');
 const iotSourceBadge = document.getElementById('iotSourceBadge');
@@ -51,6 +52,7 @@ let iotDeviceOnline = false;
 
 let lastRenderedData = null;
 let isSpeaking = false;
+let autoSpeakIoT = localStorage.getItem('ecotech_auto_speak') === 'true';
 
 // Registrar Service Worker para PWA
 if ('serviceWorker' in navigator) {
@@ -79,6 +81,21 @@ if (btnTriggerIoT) {
 if (btnSpeakResult) {
   btnSpeakResult.addEventListener('click', toggleSpeakResult);
 }
+if (toggleAutoSpeak) {
+  toggleAutoSpeak.checked = autoSpeakIoT;
+  toggleAutoSpeak.addEventListener('change', () => {
+    autoSpeakIoT = toggleAutoSpeak.checked;
+    localStorage.setItem('ecotech_auto_speak', String(autoSpeakIoT));
+    if (autoSpeakIoT) {
+      primeSpeechSynthesis();
+      if (typeof window.showToast === 'function') {
+        window.showToast('🔊 Modo presentación activado: lectura automática al recibir foto IoT.');
+      }
+    } else {
+      stopSpeaking();
+    }
+  });
+}
 
 // Monitor automático de estado "En línea / Desconectada" al abrir la página
 window.addEventListener('load', () => {
@@ -90,7 +107,18 @@ window.addEventListener('load', () => {
 
 window.addEventListener('beforeunload', stopSpeaking);
 
-// ================= LECTURA EN VOZ ALTA (ACCESIBILIDAD) =================
+// ================= LECTURA EN VOZ ALTA Y MODO PRESENTACIÓN =================
+function primeSpeechSynthesis() {
+  // Desbloquea la síntesis de voz en navegadores móviles tras interacción del usuario
+  if (!('speechSynthesis' in window)) return;
+  try {
+    window.speechSynthesis.getVoices();
+    const primer = new SpeechSynthesisUtterance('');
+    primer.volume = 0;
+    window.speechSynthesis.speak(primer);
+  } catch (_) {}
+}
+
 function setSpeakButtonState(speaking) {
   isSpeaking = speaking;
   if (!btnSpeakResult) return;
@@ -149,14 +177,9 @@ function buildSpeechScript(data) {
   return parts.join(' ');
 }
 
-function toggleSpeakResult() {
+function speakCurrentResult(silentOnUnsupported = false) {
   if (!('speechSynthesis' in window)) {
-    alert('Tu navegador no soporta lectura en voz alta.');
-    return;
-  }
-
-  if (isSpeaking || window.speechSynthesis.speaking) {
-    stopSpeaking();
+    if (!silentOnUnsupported) alert('Tu navegador no soporta lectura en voz alta.');
     return;
   }
 
@@ -178,6 +201,20 @@ function toggleSpeakResult() {
 
   setSpeakButtonState(true);
   window.speechSynthesis.speak(utterance);
+}
+
+function toggleSpeakResult() {
+  if (!('speechSynthesis' in window)) {
+    alert('Tu navegador no soporta lectura en voz alta.');
+    return;
+  }
+
+  if (isSpeaking || window.speechSynthesis.speaking) {
+    stopSpeaking();
+    return;
+  }
+
+  speakCurrentResult(false);
 }
 
 // Redimensionar imagen para optimizar envío desde celular
@@ -333,6 +370,9 @@ function renderResults(data, fromIoT = false, iotMeta = null) {
     notWasteAlert.classList.remove('hidden');
     notWasteMessage.textContent = data.message || 'El objeto fotografiado no parece ser un desecho tecnológico o electrónico.';
     resultCard.classList.add('hidden');
+    if (fromIoT && autoSpeakIoT) {
+      setTimeout(() => speakCurrentResult(true), 250);
+    }
     return;
   }
 
@@ -383,6 +423,11 @@ function renderResults(data, fromIoT = false, iotMeta = null) {
     });
   } else {
     hazardousList.innerHTML = '<span class="text-xs text-slate-500">Ninguno identificado</span>';
+  }
+
+  // Si está activo el Modo Presentación, leer automáticamente al llegar el resultado IoT
+  if (fromIoT && autoSpeakIoT) {
+    setTimeout(() => speakCurrentResult(true), 250);
   }
 }
 
@@ -515,6 +560,8 @@ async function triggerIoTCapture() {
 
   try {
     stopSpeaking();
+    if (autoSpeakIoT) primeSpeechSynthesis();
+
     // Asegurar que el modo en vivo esté activo y conocer el último ID previo antes de disparar
     if (!iotLiveActive) {
       await startIoTLiveMode();

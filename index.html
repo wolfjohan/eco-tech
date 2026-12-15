@@ -500,6 +500,13 @@
       <button id="btnTriggerIoT" type="button" class="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-cyan-500/20 to-emerald-500/20 hover:from-cyan-500/30 hover:to-emerald-500/30 text-cyan-200 border border-cyan-400/45 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition cursor-pointer shadow-sm">
         📸 Tomar foto con EcoScan IoT
       </button>
+      <label class="flex items-center justify-between gap-3 pt-1 border-t border-slate-800/80 cursor-pointer select-none">
+        <span class="text-[11px] sm:text-xs text-slate-300 font-medium">🔊 Lectura automática <span class="text-cyan-400/90">(Modo presentación)</span></span>
+        <span class="relative inline-flex items-center shrink-0">
+          <input type="checkbox" id="toggleAutoSpeak" class="sr-only peer" />
+          <span class="w-10 h-5 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:bg-emerald-500 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:translate-x-5"></span>
+        </span>
+      </label>
     </section>
 
     <!-- ÁREA DE ESCÁNER HUD -->
